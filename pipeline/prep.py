@@ -46,6 +46,23 @@ od.sort(key=lambda f: (rng(f)[1], rng(f)[0]))
 src = od[-1]
 subprocess.run(['node', os.path.join(HOME, 'etl', 'orders.js'), src, os.path.join(WORK, 'orders26.json')], check=True)
 rows = json.load(open(os.path.join(WORK, 'orders26.json')))
+# Đơn Livestream (mã NB_...) bị sửa nhiều lần: mỗi lần sửa tạo mã mới NB_x_1, NB_x_2...,
+# bản cũ chuyển "Hủy" và giá trị đơn lặp trên từng dòng. Chỉ giữ phiên bản mới nhất của mỗi đơn
+# để không đếm trùng đơn, GMV và tỷ lệ hủy.
+_ver = re.compile(r'^(NB_\d+)(?:_(\d{1,2}))?$')
+_latest = {}
+for x in rows[1:]:
+    m = _ver.match(str(x[6] or ''))
+    if m:
+        b, v = m.group(1), int(m.group(2) or 0)
+        _latest[b] = max(_latest.get(b, 0), v)
+_before = len(rows)
+def _keep(x):
+    m = _ver.match(str(x[6] or ''))
+    return not m or int(m.group(2) or 0) == _latest[m.group(1)]
+rows = rows[:1] + [x for x in rows[1:] if _keep(x)]
+json.dump(rows, open(os.path.join(WORK, 'orders26.json'), 'w'), ensure_ascii=False)
+print('Order_data: bỏ %d dòng phiên bản cũ của đơn NB_ đã sửa' % (_before - len(rows)))
 cnt = collections.Counter()
 for x in rows[1:]:
     d = str(x[0] or '')
