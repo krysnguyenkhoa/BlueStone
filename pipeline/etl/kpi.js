@@ -18,14 +18,23 @@ sheetFor[10]='Nov-2026\t';sheetFor[11]='Oct-2026';
 const DOW=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const dim=m=>new Date(Date.UTC(2026,m,0)).getUTCDate();
 const byMonth={},notes=[];
-for(let m=1;m<=11;m++){
-  const r=sh(sheetFor[m]);const hi=r.findIndex(x=>x[0]==='Channel'&&x[1]==='Metric');const alloc=r[hi+1].slice(3).map(v=>v||0);
+const MAXM=Math.max(...Object.keys(months).map(Number));
+const sheetName=m=>{const c=sheetFor[m]||(['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1]+'-2026');return wb.Sheets[c]?c:(wb.Sheets[c+'\t']?c+'\t':null)};
+let lastSheetM=0;for(let m=1;m<=MAXM;m++)if(sheetName(m))lastSheetM=m;
+for(let m=1;m<=MAXM;m++){
+  if(!months[m])continue;
+  const own=sheetName(m);const srcM=own?m:lastSheetM;
+  const r=sh(sheetName(srcM));const hi=r.findIndex(x=>x[0]==='Channel'&&x[1]==='Metric');let alloc=r[hi+1].slice(3).map(v=>v||0);
   const n=dim(m);
+  if(!own){ // chưa có sheet ngày: mượn tỷ trọng ngày của tháng gần nhất, dời Double Day sang ngày m.m
+    const pn=dim(srcM);let a=alloc.slice(0,pn);const bau=a.filter(v=>v<0.045&&v>0);const avg=bau.length?bau.reduce((x,y)=>x+y,0)/bau.length:1/n;
+    if(srcM<=pn&&m<=n){const t=a[srcM-1];a[srcM-1]=a[m-1];a[m-1]=t}
+    while(a.length<n)a.push(avg);a=a.slice(0,n);const s=a.reduce((x,y)=>x+y,0);alloc=a.map(v=>v/s)}
   const row=(l,met)=>{const i=r.findIndex(x=>String(x[0]||'').trim()===l&&x[1]===met);return i<0?null:r[i]};
-  const grab=(l)=>{const i=r.findIndex(x=>String(x[0]||'').trim()===l);const nm=r[i].slice(3),sp=r[i+(l==='Total'?1:2)].slice(3);return{nmv:nm,spend:sp}};
+  const grab=(l)=>{if(!own)return{nmv:alloc.slice(),spend:alloc.slice()};const i=r.findIndex(x=>String(x[0]||'').trim()===l);const nm=r[i].slice(3),sp=r[i+(l==='Total'?1:2)].slice(3);return{nmv:nm,spend:sp}};
   const T=months[m];let scaleNote=null;
   const fit=(arr,target)=>{let a=arr.slice(0,n).map(v=>+v||0);while(a.length<n)a.push(0);const s=a.reduce((x,y)=>x+y,0);const f=s&&target?target/s:1;if(Math.abs(f-1)>0.002)scaleNote=(scaleNote||'')+'';return {a:a.map(v=>v*f),f}};
-  const out={source:`${SRC} · sheet "${sheetFor[m].trim()}"`+(m>=10?` (nội dung là kế hoạch T${m}; nhãn sheet đang bị đảo T10↔T11)`:''),unitNote:'Đơn vị đồng',month:m,monthNmv:T.nmv,monthSpend:T.spend,cirTarget:T.cir,ch:{},days:[]};
+  const out={source:own?`${SRC} · sheet "${own.trim()}"`+(m>=10&&m<=11?` (nội dung là kế hoạch T${m}; nhãn sheet đang bị đảo T10↔T11)`:''):`${SRC} · sheet "KPI Ecom 2026" (tổng tháng T${m}); chưa có sheet ngày T${m} nên KPI ngày phân bổ tạm theo tỷ trọng ngày của T${srcM}, Double Day dời sang ${m}.${m}`,unitNote:'Đơn vị đồng',month:m,monthNmv:T.nmv,monthSpend:T.spend,cirTarget:T.cir,ch:{},days:[]};
   const tot=grab('Total');const tn=fit(tot.nmv,T.nmv),ts=fit(tot.spend,T.spend);
   for(const nme of ['Shopee','Tiktok Shop','Lazada','Website/Social','Seller']){const g=grab(nme);const cn=fit(g.nmv,T.ch[nme].nmv),cs=fit(g.spend,T.ch[nme].spend);out.ch[nme]={nmv:T.ch[nme].nmv,spend:T.ch[nme].spend,cir:T.ch[nme].cir,days:cn.a,spendDays:cs.a}}
   const al=alloc.slice(0,n);
@@ -47,4 +56,4 @@ const bm={};for(let m=1;m<=LASTM;m++)bm[m]=trackMonth(m);
 const DT={source:SRC+' (sheet theo tháng, % phân bổ ngày)',unitNote:'đơn vị đồng',year:2026,channels:[{key:'total',label:'Total EC',actual:null},{key:'shopee',label:'Shopee',actual:['Shopee']},{key:'tts',label:'TikTok Shop',actual:['Tiktok Shop']},{key:'websocial',label:'Website/Social',actual:['Harasocial','Website']},{key:'lazada',label:'Lazada · Tiki',actual:['Lazada']},{key:'seller',label:'Seller',actual:[]}],
  restNote:'Website/Social = Harasocial + Website. Lazada · Tiki = Lazada + Tiki. Seller có KPI nhưng file đơn hàng chưa có kênh tương ứng nên actual để trống. Ngưỡng CIR theo CIR target của kênh trong tháng.',...bm[LASTM],byMonth:bm};
 fs.writeFileSync('kpi.json',JSON.stringify({TG,KPI,DT}));
-for(let m=1;m<=11;m++)console.log(m,Math.round(byMonth[m].monthNmv/1e6),Math.round(byMonth[m].days.reduce((s,d)=>s+d.nmv,0)/1e6),byMonth[m].days.filter(d=>d.type!=='BAU').map(d=>d.type[0]+d.date.slice(8)).join(' '));
+for(let m=1;m<=MAXM;m++)if(byMonth[m])console.log(m,Math.round(byMonth[m].monthNmv/1e6),Math.round(byMonth[m].days.reduce((s,d)=>s+d.nmv,0)/1e6),byMonth[m].days.filter(d=>d.type!=='BAU').map(d=>d.type[0]+d.date.slice(8)).join(' '));
